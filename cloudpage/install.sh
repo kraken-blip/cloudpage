@@ -17,6 +17,9 @@ if [[ ${1:-} == --update-menu ]]; then
   if [[ -t 0 ]]; then exec "$root/menu"; fi
   exit 0
 fi
+if [[ ${1:-} == --configure-external-https || ${1:-} == --sync-cert ]]; then
+  exec bash "$src/personal/recover.sh" "$@"
+fi
 if [[ ${1:-} == --recover && -s $root/admin.json ]]; then
   exec bash "$src/personal/recover.sh"
 fi
@@ -39,6 +42,7 @@ if [[ ${1:-} != --docker-only ]]; then
   (( (8#$opt_mode & 8#022) == 0 )) || die "Каталог /opt доступен для записи группе или другим пользователям."
 fi
 unset DOCKER_CONTEXT DOCKER_TLS_VERIFY DOCKER_CERT_PATH BUILDX_BUILDER COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_PROFILES
+unset CLOUDPAGE_HTTP_PORT CLOUDPAGE_HTTPS_PORT
 export DOCKER_HOST=unix:///var/run/docker.sock
 . "$src/personal/docker-bootstrap.sh"
 if [[ ${1:-} == --docker-only ]]; then
@@ -123,15 +127,24 @@ fi
 printf '\n1) Публичный HTTPS с отдельным Caddy\n2) Существующий HTTPS-прокси\n3) Приватный доступ через SSH-туннель\n'
 read -rp "Способ доступа [1]: " mode
 mode=${mode:-1}
+http_port=80
 case "$mode" in
   1) read -rp "Публичный IPv4 этого сервера или указывающее на него DNS-имя: " host
      read -rp "Публичный HTTPS-порт [443]: " https_port
      https_port=${https_port:-443}
-     origin=$(python3 "$src/personal/access.py" auto "$host" "$https_port")
+     read -rp "Внешний HTTP-порт [80]: " http_port
+     http_port=${http_port:-80}
+     origin=$(python3 "$src/personal/access.py" auto "$host" "$https_port" --http-port "$http_port")
+     http_port=$((10#$http_port))
      https_port=$(python3 -c 'import sys; from urllib.parse import urlsplit; print(urlsplit(sys.argv[1]).port or 443)' "$origin")
-     (( port != https_port )) || die "Выберите разные локальный и публичный порты."
-     if grep -Eq ":(80|$https_port)->[0-9]+/tcp" <<<"$published"; then
-       die "Порт 80 или $https_port уже опубликован другим контейнером."
+     (( port != https_port && port != http_port )) || die "Выберите разные локальный и публичные порты."
+     if grep -Eq ":($http_port|$https_port)->[0-9]+/tcp" <<<"$published"; then
+       die "Порт $http_port или $https_port уже опубликован другим контейнером."
+     fi
+     if (( http_port != 80 )); then
+       echo "Для HTTP-порта, отличного от 80, укажите сертификат, продлеваемый внешним ACME-клиентом."
+       read -rp "Абсолютный путь к полной цепочке сертификата: " fullchain
+       read -rp "Абсолютный путь к закрытому ключу: " key
      fi ;;
   2) read -rp "Полный публичный HTTPS-адрес существующего прокси: " address
      origin=$(python3 "$src/personal/access.py" existing "$address") ;;
@@ -139,7 +152,7 @@ case "$mode" in
   *) die "Выберите пункт 1, 2 или 3." ;;
 esac
 printf 'Свободен локальный TCP-порт %s.\n' "$port"
-if [[ $mode == 1 ]]; then printf 'Свободны публичные TCP-порты 80 и %s.\n' "$https_port"; fi
+if [[ $mode == 1 ]]; then printf 'Свободны публичные TCP-порты %s и %s.\n' "$http_port" "$https_port"; fi
 while :; do
   read -rp "Логин администратора: " username
   read -rsp "Пароль администратора (минимум 12 символов): " password; echo
@@ -188,7 +201,15 @@ if [[ $mode == 1 ]]; then
   printf 'CLOUDPAGE_HTTPS_PORT=%s\n' "$https_port" >> .env
   install -m 0600 "$src/personal/compose.https.yaml" compose.override.yaml
   install -d -m 0700 -o 1000 -g 1000 tls-data tls-config
-  python3 access.py caddy "$origin" > Caddyfile
+  if (( http_port == 80 )); then
+    python3 access.py caddy "$origin" > Caddyfile
+  else
+    printf 'CLOUDPAGE_HTTP_PORT=%s\n' "$http_port" >> .env
+    install -m 0600 "$src/personal/compose.https.external.yaml" compose.override.yaml
+    install -d -m 0750 -g 1000 external-tls
+    bash "$src/personal/cert-bundle.sh" "$origin" "$fullchain" "$key" external-tls/server.pem
+    python3 access.py caddy "$origin" --external-cert > Caddyfile
+  fi
   chown 1000:1000 Caddyfile
   chmod 0400 Caddyfile
 fi
@@ -208,8 +229,8 @@ if ! docker compose --project-name cloudpage up -d --wait; then
 fi
 ln -s -- "$root/menu" "$menu_command"
 echo "Меню управления: sudo cloudpage"
-if [[ $mode == 1 ]]; then echo "Ожидаю выпуск сертификата и проверяю публичный HTTPS."; fi
-if ! python3 access.py link "$((mode == 1 ? 180 : 0))"; then
+if [[ $mode == 1 && $http_port == 80 ]]; then echo "Ожидаю выпуск сертификата и проверяю публичный HTTPS."; fi
+if ! python3 access.py link "$((mode == 1 && http_port == 80 ? 180 : 0))"; then
   echo "Служба запущена. После настройки доступа проверьте ссылку из меню." >&2
 fi
 if [[ -t 0 ]]; then "$root/menu"; fi

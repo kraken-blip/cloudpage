@@ -31,7 +31,7 @@ def public_host(name):
     return str(ip), True
 
 
-def auto_origin(raw, https_port):
+def auto_origin(raw, https_port, http_port="80"):
     host, is_ip = public_host(raw)
     if not re.fullmatch(r"[0-9]{1,5}", https_port) or int(https_port) == 80 or not 1 <= int(https_port) <= 65535:
         raise ValueError("Введите HTTPS-порт от 1 до 65535, кроме 80.")
@@ -40,7 +40,7 @@ def auto_origin(raw, https_port):
         for family, _, _, _, address in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM):
             if family != socket.AF_INET or not ipaddress.ip_address(address[0]).is_global:
                 raise ValueError("Для прямой установки укажите имя с публичной A-записью без AAAA или используйте существующий HTTPS-прокси.")
-    for port in (80, https_port):
+    for port in (public_http_port(http_port, https_port), https_port):
         try:
             with socket.socket() as sock:
                 sock.bind(("0.0.0.0", port))
@@ -61,9 +61,34 @@ def existing_origin(raw):
     return f"https://{host}" + (f":{port}" if port and port != 443 else "")
 
 
-def caddy_config(origin):
+def public_http_port(value, https_port):
+    if not re.fullmatch(r"[0-9]{1,5}", value) or not 1 <= int(value) <= 65535 or int(value) == https_port:
+        raise ValueError("Укажите допустимый HTTP-порт, отличный от HTTPS-порта.")
+    return int(value)
+
+
+def caddy_config(origin, external_cert=False):
     parsed = urlsplit(origin)
     host, is_ip = public_host(parsed.hostname or "")
+    if external_cert:
+        return f"""{{
+    admin off
+    auto_https off
+    http_port 8080
+    https_port 8443
+    default_sni {host}
+    servers {{
+        protocols h1 h2
+    }}
+}}
+https://{host} {{
+    tls /external-tls/server.pem /external-tls/server.pem
+    reverse_proxy web:3000
+}}
+http://{host} {{
+    redir {origin}{{uri}} 308
+}}
+"""
     sni = f"    default_sni {host}\n" if is_ip else ""
     profile = "            profile shortlived\n" if is_ip else ""
     custom_port = parsed.port not in (None, 443)
@@ -156,13 +181,15 @@ def main():
     parser.add_argument("action", choices=["auto", "existing", "caddy", "link"])
     parser.add_argument("argument", nargs="?", default="")
     parser.add_argument("https_port", nargs="?", default="443")
+    parser.add_argument("--http-port", default="80")
+    parser.add_argument("--external-cert", action="store_true")
     args = parser.parse_args()
     if args.action == "auto":
-        print(auto_origin(args.argument, args.https_port))
+        print(auto_origin(args.argument, args.https_port, args.http_port))
     elif args.action == "existing":
         print(existing_origin(args.argument))
     elif args.action == "caddy":
-        print(caddy_config(args.argument), end="")
+        print(caddy_config(args.argument, args.external_cert), end="")
     else:
         show_link(int(args.argument or 0))
 

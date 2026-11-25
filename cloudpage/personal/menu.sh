@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -eu
 cd -- "$(dirname -- "$(readlink -f -- "$0")")"
-unset DOCKER_CONTEXT DOCKER_TLS_VERIFY DOCKER_CERT_PATH COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_PROFILES HOMEPAGE_PORT CLOUDPAGE_HTTPS_PORT
+unset DOCKER_CONTEXT DOCKER_TLS_VERIFY DOCKER_CERT_PATH COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_PROFILES HOMEPAGE_PORT CLOUDPAGE_HTTPS_PORT CLOUDPAGE_HTTP_PORT
 export DOCKER_HOST=unix:///var/run/docker.sock
 compose() { docker compose --project-name cloudpage --env-file .env "$@"; }
 link() { python3 access.py link; }
@@ -52,7 +52,7 @@ CLOUDPAGE_DOWNLOAD
   read -rp "Выберите пункт: " action || exit 0
   case "$action" in
     1) link || echo "Адрес пока не подтверждён." ;;
-    2) python3 -c 'import json; from pathlib import Path; print("URL входа в CloudPage:", json.loads(Path("admin.json").read_text())["origin"]); print(Path(".env").read_text().strip().replace("HOMEPAGE_PORT=", "Локальный порт на 127.0.0.1: ").replace("CLOUDPAGE_HTTPS_PORT=", "Публичный HTTPS-порт Caddy: "))' ;;
+    2) python3 -c 'import json; from pathlib import Path; print("URL входа в CloudPage:", json.loads(Path("admin.json").read_text())["origin"]); print(Path(".env").read_text().strip().replace("HOMEPAGE_PORT=", "Локальный порт на 127.0.0.1: ").replace("CLOUDPAGE_HTTPS_PORT=", "Публичный HTTPS-порт Caddy: ").replace("CLOUDPAGE_HTTP_PORT=", "Публичный HTTP-порт Caddy: "))' ;;
     3) python3 port.py || : ;;
     4) python3 credentials.py || : ;;
     5) compose ps --all || echo "Не удалось получить состояние." ;;
