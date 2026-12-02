@@ -41,6 +41,9 @@ key=$2
 shift 3
 compose() { docker compose "${args[@]}" "$@"; }
 args=("$@")
+if [[ $action == --sync-cert-if-changed && -z $(compose ps --status running -q proxy) ]]; then
+  exit 0
+fi
 files=(external-tls/server.pem)
 if [[ $action == --configure-external-https ]]; then
   [[ -n $(compose ps --status running -q proxy) ]] || die "Для штатного переноса включите прокси CloudPage."
@@ -59,6 +62,12 @@ mkdir "$backup/new"
 if ! bash "$src/cert-bundle.sh" "$origin" "$fullchain" "$key" "$backup/new/server.pem"; then
   rm -rf -- "$backup"
   exit 1
+fi
+if [[ $action == --sync-cert-if-changed ]] &&
+   cmp -s "$backup/new/server.pem" external-tls/server.pem &&
+   [[ $(sha256sum < "$backup/new/server.pem") == "$(cat .cert-sync-loaded 2>/dev/null || true)" ]]; then
+  rm -rf -- "$backup"
+  exit 0
 fi
 if [[ $action == --configure-external-https ]]; then
   python3 "$src/access.py" caddy "$origin" --external-cert > "$backup/new/Caddyfile"
@@ -141,7 +150,9 @@ for attempt in range(15):
             sys.exit(str(error))
         time.sleep(1)
 PY
-if [[ $action == --sync-cert ]]; then
+sha256sum < external-tls/server.pem > "$backup/loaded"
+mv -fT -- "$backup/loaded" .cert-sync-loaded
+if [[ $action != --configure-external-https ]]; then
   rm -rf -- "$backup"
 fi
 printf 'HTTPS CloudPage проверен: %s\n' "$origin"

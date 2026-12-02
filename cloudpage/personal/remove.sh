@@ -58,6 +58,9 @@ if [[ -n $image ]]; then
 fi
 printf 'Резервная копия: %s\n' "$backup"
 compose down </dev/null
+if [[ -f $root/cert-sync.sh ]]; then
+  bash "$root/cert-sync.sh" disable
+fi
 cd /
 mv -T -- "$root" "$backup/cloudpage"
 if [[ $(readlink "$menu" || true) == "$root/menu" ]]; then

@@ -20,7 +20,7 @@ if [[ ${1:-} == --update-menu ]]; then
   if [[ -t 0 ]]; then exec "$root/menu"; fi
   exit 0
 fi
-if [[ ${1:-} == --configure-external-https || ${1:-} == --sync-cert ]]; then
+if [[ ${1:-} == --configure-external-https || ${1:-} == --sync-cert || ${1:-} == --enable-cert-sync ]]; then
   exec bash "$src/personal/recover.sh" "$@"
 fi
 if [[ ${1:-} == --recover && -s $root/admin.json ]]; then
@@ -135,8 +135,8 @@ case "$mode" in
   1) read -rp "Публичный IPv4 этого сервера или указывающее на него DNS-имя: " host
      read -rp "Публичный HTTPS-порт [443]: " https_port
      https_port=${https_port:-443}
-     read -rp "Внешний HTTP-порт [80]: " http_port
-     http_port=${http_port:-80}
+     read -rp "Внешний HTTP-порт [8080]: " http_port
+     http_port=${http_port:-8080}
      origin=$(python3 "$src/personal/access.py" auto "$host" "$https_port" --http-port "$http_port")
      http_port=$((10#$http_port))
      https_port=$(python3 -c 'import sys; from urllib.parse import urlsplit; print(urlsplit(sys.argv[1]).port or 443)' "$origin")
@@ -146,8 +146,8 @@ case "$mode" in
      fi
      if (( http_port != 80 )); then
        echo "Для HTTP-порта, отличного от 80, укажите сертификат, продлеваемый внешним ACME-клиентом."
-       read -rp "Абсолютный путь к полной цепочке сертификата: " fullchain
-       read -rp "Абсолютный путь к закрытому ключу: " key
+       read -rp "Постоянный абсолютный путь к полной цепочке 3x-ui: " fullchain
+       read -rp "Постоянный абсолютный путь к закрытому ключу 3x-ui: " key
      fi ;;
   2) read -rp "Полный публичный HTTPS-адрес существующего прокси: " address
      origin=$(python3 "$src/personal/access.py" existing "$address") ;;
@@ -233,7 +233,15 @@ fi
 ln -s -- "$root/menu" "$menu_command"
 echo "Меню управления: sudo cloudpage"
 if [[ $mode == 1 && $http_port == 80 ]]; then echo "Ожидаю выпуск сертификата и проверяю публичный HTTPS."; fi
-if ! python3 access.py link "$((mode == 1 && http_port == 80 ? 180 : 0))"; then
+if python3 access.py link "$((mode == 1 && http_port == 80 ? 180 : 0))"; then
+  if [[ $mode == 1 && $http_port != 80 ]]; then
+    sha256sum < external-tls/server.pem > .cert-sync-loaded
+  fi
+else
   echo "Служба запущена. После настройки доступа проверьте ссылку из меню." >&2
+fi
+if [[ $mode == 1 && $http_port != 80 ]]; then
+  bash "$src/personal/cert-sync.sh" enable "$fullchain" "$key" ||
+    echo "Автообновление не настроено. Повторите --enable-cert-sync с путями к сертификату и ключу." >&2
 fi
 if [[ -t 0 ]]; then "$root/menu"; fi

@@ -106,8 +106,14 @@ case ${1:-} in
     cmp -s Caddyfile <(python3 "$src/access.py" caddy "$origin") ||
       die "Caddyfile отличается от стандартного. Требуется ручная миграция."
     bash "$src/external-https.sh" "$origin" "$@" -- "${args[@]}"
+    bash "$src/cert-sync.sh" enable "$3" "$4"
     exit 0 ;;
-  --sync-cert)
+  --enable-cert-sync)
+    [[ $# == 3 && $proxy_mode == external ]] || die "Укажите цепочку и ключ для режима внешнего сертификата."
+    bash "$src/external-https.sh" "$origin" --sync-cert-if-changed "$2" "$3" -- "${args[@]}"
+    bash "$src/cert-sync.sh" enable "$2" "$3"
+    exit 0 ;;
+  --sync-cert|--sync-cert-if-changed)
     [[ $# == 3 ]] || die "Укажите полную цепочку и закрытый ключ."
     [[ $proxy_mode == external ]] || die "Сначала настройте режим внешнего сертификата."
     bash "$src/external-https.sh" "$origin" "$@" -- "${args[@]}"

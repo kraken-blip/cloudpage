@@ -1,0 +1,8 @@
+[Unit]
+Description=Load the renewed certificate into CloudPage
+After=docker.service
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/bin/bash /opt/cloudpage/cert-sync.sh run
