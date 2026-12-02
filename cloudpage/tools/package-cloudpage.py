@@ -44,6 +44,7 @@ while :; do
 │ 4. Обновить меню установленной панели                   │
 │ 5. Продолжить установку / Восстановить запуск            │
 ├─────────────────────────────────────────────────────────┤
+│ 6. Удалить отдельно Docker, установленный CloudPage      │
 │ 0. Выход                                                │
 └─────────────────────────────────────────────────────────┘
 MENU
@@ -64,8 +65,9 @@ MENU
     3) CLOUDPAGE_BACK_TO_SETUP=1 /opt/cloudpage/menu || echo "Не удалось открыть меню CloudPage." ;;
     4) CLOUDPAGE_BACK_TO_SETUP=1 bash "$workdir/install.sh" --update-menu || echo "Обновление меню остановлено." ;;
     5) CLOUDPAGE_BACK_TO_SETUP=1 bash "$workdir/install.sh" --recover || echo "Проверьте сообщение о восстановлении выше." ;;
+    6) bash "$workdir/install.sh" --remove-docker || echo "Удаление Docker остановлено." ;;
     0) exit 0 ;;
-    *) printf '%s\n' 'Выберите 1, 2, 3, 4, 5 или 0.' >&2 ;;
+    *) printf '%s\n' 'Выберите 1, 2, 3, 4, 5, 6 или 0.' >&2 ;;
   esac
 done
 """

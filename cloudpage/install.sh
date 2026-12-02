@@ -6,6 +6,9 @@ die() { echo "$*" >&2; exit 1; }
 root=/opt/cloudpage
 menu_command=/usr/local/bin/cloudpage
 src=$(cd -- "$(dirname -- "$0")" && pwd -P)
+if [[ ${1:-} == --remove-docker ]]; then
+  exec bash "$src/personal/remove-docker.sh"
+fi
 if [[ ${1:-} == --update-menu ]]; then
   [[ -d $root && ! -L $root && $(stat -c '%u:%a' "$root") == 0:700 &&
      -f $root/compose.yaml && -f $root/admin.json ]] || die "Установленная CloudPage не найдена."
